@@ -1868,7 +1868,26 @@ class MainWindow(QMainWindow):
         ]
         self._queue_favorite_downloads(posts)
 
-    def _queue_favorite_downloads(self, posts: list[ImagePost]) -> None:
+    def _queue_favorite_downloads(
+        self, posts: list[ImagePost], *, categories_resolved: bool = False
+    ) -> None:
+        if (
+            not categories_resolved
+            and any(
+                MainWindow._needs_tag_category_lookup(post)
+                and self._tag_category_lookup_available(post.provider)
+                for post in posts
+            )
+        ):
+            key = f"favorite-download-categories:{uuid4()}"
+            self.statusBar().showMessage(
+                "Looking up provider tag categories..."
+            )
+            self._submit(
+                key, self._catalog().resolve_tag_categories, tuple(posts)
+            )
+            return
+
         queued_paths = {
             os.path.normcase(os.path.abspath(os.fspath(task.destination)))
             for task in self.tasks.values()
@@ -2580,6 +2599,21 @@ class MainWindow(QMainWindow):
                 and not self.posts
             ):
                 self._show_tag_correction(self._typo_search_query, result)
+        elif category == "download-categories":
+            self.statusBar().clearMessage()
+            if result:
+                self._show_download_dialog(result[0])
+            else:
+                BackupMessageDialog.notify(
+                    self,
+                    "Download filename",
+                    "The provider returned no post data for filename preparation.",
+                )
+        elif category == "favorite-download-categories":
+            self.statusBar().clearMessage()
+            self._queue_favorite_downloads(
+                list(result), categories_resolved=True
+            )
         elif category == "search" and int(identifier) == self.request_id:
             self._show_search_results(result)
         elif category in {"random", "random-fallback"} and int(identifier) == self.request_id:
@@ -2724,6 +2758,18 @@ class MainWindow(QMainWindow):
             return
         if category == "tag-correction":
             _LOGGER.debug("Optional tag lookup failed: %s", error)
+            return
+        if category in {
+            "download-categories",
+            "favorite-download-categories",
+        }:
+            self.statusBar().clearMessage()
+            BackupMessageDialog.notify(
+                self,
+                "Download filename",
+                f"Provider tag categories could not be loaded. "
+                f"The download was not started: {error}",
+            )
             return
         if category == "search" and int(identifier) == self.request_id:
             self._set_image_credits_visible(False)
@@ -4593,6 +4639,38 @@ class MainWindow(QMainWindow):
                 "This media is above the guardian's content limits.",
             )
             return
+        if (
+            MainWindow._needs_tag_category_lookup(post)
+            and self._tag_category_lookup_available(post.provider)
+        ):
+            key = f"download-categories:{uuid4()}"
+            self.statusBar().showMessage(
+                "Looking up provider tag categories..."
+            )
+            self._submit(
+                key, self._catalog().resolve_tag_categories, (post,)
+            )
+            return
+        self._show_download_dialog(post)
+
+    @staticmethod
+    def _needs_tag_category_lookup(post: ImagePost) -> bool:
+        return (
+            post.provider in {"Gelbooru", "Rule34.xxx", "yande.re"}
+            and (not post.character_tags or not post.series_tags)
+            and bool(post.tags)
+        )
+
+    def _tag_category_lookup_available(self, provider: str) -> bool:
+        if provider == "yande.re":
+            return True
+        if provider == "Gelbooru":
+            return all(self.settings.gelbooru_credentials)
+        if provider == "Rule34.xxx":
+            return all(self.settings.rule34_credentials)
+        return False
+
+    def _show_download_dialog(self, post: ImagePost) -> None:
         suggested = str(self._default_download_path(post))
         is_video = post.media_type == "video"
         title = "Save video" if is_video else "Save image"
@@ -4613,11 +4691,18 @@ class MainWindow(QMainWindow):
         if not re.fullmatch(r"\.[a-zA-Z0-9]{1,8}", extension):
             extension = ".jpg"
 
-        compound_character_tag = self._compound_character_tag(post.tags)
-        character_tag = compound_character_tag or next(
-            iter(sorted(post.character_tags, key=str.casefold)),
+        categorized_character_tag = next(
+            (
+                tag for tag in sorted(post.character_tags, key=str.casefold)
+                if not re.fullmatch(
+                    r".+_\((?:series|copyright)\)",
+                    tag.casefold(),
+                )
+            ),
             "",
         )
+        compound_character_tag = self._compound_character_tag(post.tags)
+        character_tag = categorized_character_tag or compound_character_tag
         series_tag = next(iter(sorted(post.series_tags, key=str.casefold)), "")
         compound_tag = re.fullmatch(r"(.+?)_\(([^()]+)\)", character_tag)
         if compound_tag:

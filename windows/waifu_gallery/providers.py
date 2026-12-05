@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import deque
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import logging
 from pathlib import Path
@@ -334,6 +335,152 @@ class BooruCatalog:
                 popularity.items(), key=lambda item: (-item[1], item[0])
             )[:limit]
         ]
+
+    def resolve_tag_categories(
+        self, posts: tuple[ImagePost, ...]
+    ) -> tuple[ImagePost, ...]:
+        posts_by_provider: dict[str, list[ImagePost]] = {}
+        supported_providers = {"Gelbooru", "Rule34.xxx", "yande.re"}
+        for post in posts:
+            if (
+                post.provider in supported_providers
+                and (not post.character_tags or not post.series_tags)
+                and post.tags
+            ):
+                posts_by_provider.setdefault(post.provider, []).append(post)
+        if not posts_by_provider:
+            return posts
+
+        categories_by_provider: dict[str, tuple[set[str], set[str]]] = {}
+        headers = {"Accept": "application/json"}
+        for provider, provider_posts in posts_by_provider.items():
+            tag_names = sorted({
+                tag.strip().casefold().replace(" ", "_")
+                for post in provider_posts
+                for tag in post.tags
+                if tag.strip()
+            })
+            character_names: set[str] = set()
+            series_names: set[str] = set()
+            if not tag_names:
+                continue
+
+            if provider == "yande.re":
+                endpoint = "https://yande.re/tag/related.json"
+                for category, category_tags in (
+                    ("character", character_names),
+                    ("copyright", series_names),
+                ):
+                    for offset in range(0, len(tag_names), 30):
+                        batch = tag_names[offset:offset + 30]
+                        payload = self._request_provider_json(
+                            provider,
+                            endpoint,
+                            {"tags": " ".join(batch), "type": category},
+                            headers,
+                        )
+                        if not isinstance(payload, dict):
+                            raise ProviderError(
+                                "yande.re returned an unexpected tag category response."
+                            )
+                        # Category-filtered related tags include each categorized
+                        # input tag itself, so intersecting identifies its type.
+                        for related_tags in payload.values():
+                            if not isinstance(related_tags, list):
+                                continue
+                            for related in related_tags:
+                                if not isinstance(related, (list, tuple)) or not related:
+                                    continue
+                                name = str(related[0]).strip().casefold()
+                                if name in batch:
+                                    category_tags.add(name)
+            else:
+                if provider == "Gelbooru":
+                    credentials = (self.user_id, self.api_key)
+                    endpoint = "https://gelbooru.com/index.php"
+                else:
+                    credentials = (
+                        self.rule34_user_id,
+                        self.rule34_api_key,
+                    )
+                    endpoint = "https://api.rule34.xxx/index.php"
+                if not all(credentials):
+                    continue
+                for offset in range(0, len(tag_names), 80):
+                    batch = tag_names[offset:offset + 80]
+                    payload = self._request_provider_json(
+                        provider,
+                        endpoint,
+                        {
+                            "page": "dapi",
+                            "s": "tag",
+                            "q": "index",
+                            "json": 1,
+                            "names": " ".join(batch),
+                            "limit": len(batch),
+                            "user_id": credentials[0],
+                            "api_key": credentials[1],
+                        },
+                        headers,
+                    )
+                    if isinstance(payload, dict):
+                        entries = payload.get("tags", payload.get("tag", []))
+                        if isinstance(entries, dict):
+                            entries = [entries]
+                    elif isinstance(payload, list):
+                        entries = payload
+                    else:
+                        raise ProviderError(
+                            f"{provider} returned an unexpected tag category response."
+                        )
+                    if not isinstance(entries, list):
+                        raise ProviderError(
+                            f"{provider} returned an unexpected tag category response."
+                        )
+
+                    for entry in entries:
+                        if not isinstance(entry, dict):
+                            continue
+                        name = str(entry.get("name", "")).strip().casefold()
+                        if name not in batch:
+                            continue
+                        category = str(
+                            entry.get("category") or entry.get("type") or ""
+                        ).casefold()
+                        if category in {"4", "character"}:
+                            character_names.add(name)
+                        elif category in {"3", "copyright", "series"}:
+                            series_names.add(name)
+
+            categories_by_provider[provider] = (
+                character_names,
+                series_names,
+            )
+
+        resolved_posts = []
+        for post in posts:
+            categories = categories_by_provider.get(post.provider)
+            if categories is None:
+                resolved_posts.append(post)
+                continue
+            character_names, series_names = categories
+            post_tags = {
+                tag.strip().casefold().replace(" ", "_")
+                for tag in post.tags
+                if tag.strip()
+            }
+            resolved_posts.append(replace(
+                post,
+                character_tags=tuple(sorted(
+                    set(post.character_tags) | (character_names & post_tags),
+                    key=str.casefold,
+                )),
+                series_tags=tuple(sorted(
+                    set(post.series_tags) | (series_names & post_tags),
+                    key=str.casefold,
+                )),
+            ))
+        return tuple(resolved_posts)
 
     def _suggest_provider_tags(
         self, provider: str, prefix: str, limit: int
@@ -1278,6 +1425,8 @@ class BooruCatalog:
         if isinstance(value, list):
             return {str(item.get("name") if isinstance(item, dict) else item).lower() for item in value if item}
         if isinstance(value, dict):
+            if isinstance(value.get("name"), str):
+                return {value["name"].lower()}
             return {str(name).lower() for name in value}
         return set()
 
@@ -1291,13 +1440,33 @@ class BooruCatalog:
         tags = {tag for field in fields for tag in cls._tags(raw.get(field))}
         raw_tags = raw.get("tags")
         if isinstance(raw_tags, list):
-            for entry in raw_tags:
-                if not isinstance(entry, dict):
-                    continue
-                category = str(entry.get("category", entry.get("type", ""))).casefold()
-                name = entry.get("name")
-                if category in categories and isinstance(name, str) and name:
-                    tags.add(name.casefold())
+            entries = raw_tags
+        elif isinstance(raw_tags, dict):
+            if isinstance(raw_tags.get("name"), str):
+                entries = [raw_tags]
+            else:
+                entries = [
+                    {
+                        "name": name,
+                        "category": (
+                            value.get("category", value.get("type"))
+                            if isinstance(value, dict)
+                            else value
+                        ),
+                    }
+                    for name, value in raw_tags.items()
+                ]
+        else:
+            entries = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            category = str(
+                entry.get("category") or entry.get("type") or ""
+            ).casefold()
+            name = entry.get("name")
+            if category in categories and isinstance(name, str) and name:
+                tags.add(name.casefold())
         return tuple(sorted(tags))
 
     @staticmethod

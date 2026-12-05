@@ -152,6 +152,137 @@ class DownloadFilenameTests(unittest.TestCase):
         self.assertEqual(post.character_tags, ("hsin_(wuthering_waves)",))
         self.assertEqual(post.series_tags, ("wuthering_waves",))
 
+    def test_provider_normalization_reads_category_maps(self):
+        post = BooruCatalog._normalize(
+            {
+                "id": 124,
+                "file_url": "https://example.com/image.jpg",
+                "tags": {
+                    "yae_miko": {"type": 4},
+                    "genshin_impact": {"category": 3},
+                },
+            },
+            "yande.re",
+        )
+
+        self.assertIsNotNone(post)
+        self.assertEqual(post.tags, frozenset({"yae_miko", "genshin_impact"}))
+        self.assertEqual(post.character_tags, ("yae_miko",))
+        self.assertEqual(post.series_tags, ("genshin_impact",))
+
+    def test_gelbooru_flat_tags_are_resolved_before_building_filename(self):
+        post = BooruCatalog._normalize(
+            {
+                "id": 123,
+                "file_url": "https://example.com/image.jpg",
+                "tags": (
+                    "alternate_breast_size_(larger) yae_miko "
+                    "genshin_impact thatdogbow stomach thighs"
+                ),
+            },
+            "Gelbooru",
+        )
+        catalog = BooruCatalog(credentials=("12345", "test-key"))
+        catalog._request_provider_json = Mock(return_value={
+            "tag": [
+                {"name": "yae_miko", "type": "4"},
+                {"name": "genshin_impact", "type": "3"},
+            ],
+        })
+
+        resolved_post = catalog.resolve_tag_categories((post,))[0]
+        owner = Mock()
+        owner.settings.get.return_value = "C:/Downloads"
+        owner._download_name_slug = MainWindow._download_name_slug
+        owner._compound_character_tag = MainWindow._compound_character_tag
+
+        path = MainWindow._default_download_path(owner, resolved_post)
+
+        self.assertEqual(resolved_post.character_tags, ("yae_miko",))
+        self.assertEqual(resolved_post.series_tags, ("genshin_impact",))
+        self.assertRegex(
+            path.name,
+            r"^waifu-yae-miko-genshin-impact-[0-9a-f]{10}\.jpg$",
+        )
+        request = catalog._request_provider_json.call_args
+        self.assertEqual(request.args[0], "Gelbooru")
+        self.assertEqual(
+            request.args[2]["names"],
+            "alternate_breast_size_(larger) genshin_impact stomach "
+            "thatdogbow thighs yae_miko",
+        )
+
+    def test_rule34_flat_tags_use_its_authenticated_tag_api(self):
+        post = BooruCatalog._normalize(
+            {
+                "id": 789,
+                "file_url": "https://example.com/image.jpg",
+                "tags": "kafka honkai_star_rail",
+            },
+            "Rule34.xxx",
+        )
+        catalog = BooruCatalog(rule34_credentials=("23456", "test-key"))
+        catalog._request_provider_json = Mock(return_value={
+            "tag": [
+                {"name": "kafka", "type": 4},
+                {"name": "honkai_star_rail", "type": 3},
+            ],
+        })
+
+        resolved_post = catalog.resolve_tag_categories((post,))[0]
+
+        self.assertEqual(resolved_post.character_tags, ("kafka",))
+        self.assertEqual(resolved_post.series_tags, ("honkai_star_rail",))
+        request = catalog._request_provider_json.call_args
+        self.assertEqual(request.args[0], "Rule34.xxx")
+        self.assertEqual(
+            request.args[1],
+            "https://api.rule34.xxx/index.php",
+        )
+        self.assertEqual(request.args[2]["user_id"], "23456")
+
+    def test_yande_related_tags_resolve_character_and_series_dynamically(self):
+        post = BooruCatalog._normalize(
+            {
+                "id": 456,
+                "file_url": "https://example.com/image.png",
+                "tags": (
+                    "alternate_breast_size_(larger) yae_miko "
+                    "genshin_impact animal_ears"
+                ),
+            },
+            "yande.re",
+        )
+        catalog = BooruCatalog()
+
+        def related_tags(_provider, _endpoint, params, _headers):
+            if params["type"] == "character":
+                return {
+                    "yae_miko": [["yae_miko", 3084]],
+                    "genshin_impact": [["yae_miko", 3083]],
+                }
+            return {
+                "yae_miko": [["genshin_impact", 3083]],
+                "genshin_impact": [["genshin_impact", 42743]],
+            }
+
+        catalog._request_provider_json = Mock(side_effect=related_tags)
+        resolved_post = catalog.resolve_tag_categories((post,))[0]
+        owner = Mock()
+        owner.settings.get.return_value = "C:/Downloads"
+        owner._download_name_slug = MainWindow._download_name_slug
+        owner._compound_character_tag = MainWindow._compound_character_tag
+
+        path = MainWindow._default_download_path(owner, resolved_post)
+
+        self.assertEqual(resolved_post.character_tags, ("yae_miko",))
+        self.assertEqual(resolved_post.series_tags, ("genshin_impact",))
+        self.assertRegex(
+            path.name,
+            r"^waifu-yae-miko-genshin-impact-[0-9a-f]{10}\.png$",
+        )
+        self.assertEqual(catalog._request_provider_json.call_count, 2)
+
     def test_backup_keeps_character_and_series_tags_on_favorites(self):
         favorite = {
             "post_id": "danbooru-123",
