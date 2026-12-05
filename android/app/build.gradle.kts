@@ -23,8 +23,8 @@ android {
         }
         minSdk = 29
         targetSdk = 37
-        versionCode = 31
-        versionName = "0.1.33"
+        versionCode = 32
+        versionName = "0.1.34"
     }
 
     buildFeatures {

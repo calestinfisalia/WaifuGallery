@@ -45,6 +45,13 @@ The legacy package uses the `android` update-feed entry. The new package selects
 
 After updating to legacy bridge `0.1.33`, open **Settings → Updates → Download new app manually** to visit the new package's GitHub Release page. The new APK installs as a separate app. Export a backup from the legacy app first, import it into the new app, and uninstall the legacy app only after confirming the backup has imported correctly.
 
+## Android 0.1.34 (release build prepared)
+
+- **Downloads:** use searchable character/series filenames, retain completed post IDs after clearing history, and keep active or queued items above completed downloads.
+- **Favorites and backups:** preserve provider character/series tag categories.
+- Package ID: `com.fisaliaproject.waifugallery`; `versionCode`: `32`.
+- The signed release APK has been built locally and verified against the dedicated release certificate. It has not yet been published; the update feed remains on `0.1.33`.
+
 ## Android 0.1.33 (new package)
 
 - Package ID: `com.fisaliaproject.waifugallery`.
