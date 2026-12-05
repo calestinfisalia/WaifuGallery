@@ -1,5 +1,9 @@
 package com.fisaliaproject.waifugallery.data
 
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.Locale
+
 data class ImagePost(
     val id: String,
     val dedupeKey: String,
@@ -18,6 +22,8 @@ data class ImagePost(
     val height: Int = 0,
     val videoVariants: List<VideoVariant> = emptyList(),
     val sampleUrl: String = "",
+    val characterTags: Set<String> = emptySet(),
+    val seriesTags: Set<String> = emptySet(),
 )
 
 data class VideoVariant(val url: String, val width: Int, val height: Int)
@@ -27,6 +33,82 @@ private val AI_GENERATED_TAGS =
 
 fun ImagePost.hasAiGeneratedTag(): Boolean =
     tags.any { it.lowercase() in AI_GENERATED_TAGS }
+
+internal fun ImagePost.downloadIdentity(): String =
+    "${provider.lowercase(Locale.ROOT)}:${id.lowercase(Locale.ROOT)}"
+
+fun ImagePost.downloadFilename(): String {
+    val compoundTag = tags.mapNotNull { tag ->
+        COMPOUND_CHARACTER_TAG.matchEntire(tag)?.let { match ->
+            CompoundCharacterTag(
+                raw = tag,
+                character = match.groupValues[1],
+                series = match.groupValues[2],
+            )
+        }
+    }.maxWithOrNull(
+        compareBy<CompoundCharacterTag> { it.series.count { char -> char == '_' } + 1 }
+            .thenBy { it.series.length }
+            .thenBy { it.character.length }
+            .thenBy { it.raw.lowercase(Locale.ROOT) },
+    )
+
+    var character = compoundTag?.character
+        ?: characterTags.minByOrNull { it.lowercase(Locale.ROOT) }.orEmpty()
+    var series = seriesTags.minByOrNull { it.lowercase(Locale.ROOT) }.orEmpty()
+    val embeddedSeries = COMPOUND_CHARACTER_TAG.matchEntire(character)
+    if (embeddedSeries != null) {
+        character = embeddedSeries.groupValues[1]
+        if (series.isBlank()) series = embeddedSeries.groupValues[2]
+    } else if (compoundTag != null && series.isBlank()) {
+        series = compoundTag.series
+    }
+
+    if (character.isBlank()) {
+        character = title.ifBlank { artists.firstOrNull().orEmpty() }.ifBlank { provider }
+    }
+
+    val providerKey = provider.lowercase(Locale.ROOT)
+    val providerIdPrefix = "${providerKey}_"
+    val remoteId = if (id.startsWith(providerIdPrefix, ignoreCase = true)) {
+        id.drop(providerIdPrefix.length)
+    } else {
+        id
+    }
+    val canonicalPostId = "${providerKey}-${remoteId}".lowercase(Locale.ROOT)
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest("$providerKey:$canonicalPostId".toByteArray(StandardCharsets.UTF_8))
+        .take(5)
+        .joinToString("") { byte -> "%02x".format(byte) }
+    val extensionName = extension.lowercase(Locale.ROOT)
+        .removePrefix(".")
+        .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
+        ?: "jpg"
+    val nameParts = listOfNotNull(
+        "waifu",
+        downloadNameSlug(character).takeIf(String::isNotEmpty),
+        downloadNameSlug(series).takeIf(String::isNotEmpty),
+        digest,
+    )
+    return "${nameParts.joinToString("-")}.$extensionName"
+}
+
+private fun downloadNameSlug(value: String): String =
+    value.lowercase(Locale.ROOT)
+        .replace('_', '-')
+        .replace(Regex("[^\\p{L}\\p{N}-]+"), "-")
+        .replace(Regex("-{2,}"), "-")
+        .trim('-', '.', '_', ' ')
+        .take(48)
+        .trimEnd('-')
+
+private data class CompoundCharacterTag(
+    val raw: String,
+    val character: String,
+    val series: String,
+)
+
+private val COMPOUND_CHARACTER_TAG = Regex("""(.+?)_\(([^()]+)\)""")
 
 fun ImagePost.mediumPreviewCandidates(): List<String> {
     val mediumUrl = sampleUrl.takeIf(String::isNotBlank)

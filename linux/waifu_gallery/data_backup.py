@@ -112,6 +112,12 @@ def normalize_payload(payload: object) -> dict:
             "preview_urls": _strings(favorite.get("preview_urls", []), "favorite.preview_urls"),
             "rating": _optional_string(favorite.get("rating", "q"), "favorite.rating"),
             "tags": _strings(favorite.get("tags", []), "favorite.tags"),
+            "character_tags": _strings(
+                favorite.get("character_tags", []), "favorite.character_tags"
+            ),
+            "series_tags": _strings(
+                favorite.get("series_tags", []), "favorite.series_tags"
+            ),
             "artists": _strings(favorite.get("artists", []), "favorite.artists"),
             "source": _optional_string(favorite.get("source", ""), "favorite.source"),
             "checksum": _optional_string(favorite.get("checksum", ""), "favorite.checksum"),

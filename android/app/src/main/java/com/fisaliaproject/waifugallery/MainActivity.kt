@@ -206,6 +206,7 @@ import com.fisaliaproject.waifugallery.data.AppPreferences
 import com.fisaliaproject.waifugallery.data.LEGACY_APPLICATION_ID
 import com.fisaliaproject.waifugallery.data.SearchSuggestion
 import com.fisaliaproject.waifugallery.data.ImagePost
+import com.fisaliaproject.waifugallery.data.downloadFilename
 import com.fisaliaproject.waifugallery.data.hasAiGeneratedTag
 import com.fisaliaproject.waifugallery.data.mediumPreviewCandidates
 import com.fisaliaproject.waifugallery.data.orderedFavorites
@@ -4481,7 +4482,7 @@ private fun DownloadQueueScreen(
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            "waifu_${item.post.id.substringAfter('_')}.${item.post.extension.ifBlank { "jpg" }}",
+                                            item.post.downloadFilename(),
                                             modifier = Modifier.weight(1f),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,

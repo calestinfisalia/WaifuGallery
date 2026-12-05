@@ -1113,6 +1113,16 @@ class BooruCatalog:
         ))
         tag_data = [raw.get(key) for key in ("tags", "tag_string", "tag_string_general", "tag_string_character", "tag_string_copyright", "tag_string_artist")]
         tags = frozenset(tag for value in tag_data for tag in cls._tags(value))
+        character_tags = cls._categorized_tags(
+            raw,
+            ("tag_string_character",),
+            {"4", "character"},
+        )
+        series_tags = cls._categorized_tags(
+            raw,
+            ("tag_string_copyright", "tag_string_series"),
+            {"3", "copyright", "series"},
+        )
         rating = str(raw.get("rating", "")).lower()
         rating = {"general": "s", "safe": "s", "sensitive": "q", "questionable": "q", "explicit": "e"}.get(rating, rating)
         commentary = raw.get("artist_commentary")
@@ -1159,7 +1169,8 @@ class BooruCatalog:
         video_variants = list(dict.fromkeys(video_variants))
         return ImagePost(post_id, provider, image_url, previews,
                          rating, tags, artists, str(raw.get("source") or ""), str(raw.get("md5") or ""),
-                         title, media_type, width, height, tuple(video_variants), sample_url)
+                         title, media_type, width, height, tuple(video_variants), sample_url,
+                         character_tags, series_tags)
 
     @staticmethod
     def _first(data: dict, *fields: str) -> str:
@@ -1189,6 +1200,25 @@ class BooruCatalog:
         if isinstance(value, dict):
             return {str(name).lower() for name in value}
         return set()
+
+    @classmethod
+    def _categorized_tags(
+        cls,
+        raw: dict,
+        fields: tuple[str, ...],
+        categories: set[str],
+    ) -> tuple[str, ...]:
+        tags = {tag for field in fields for tag in cls._tags(raw.get(field))}
+        raw_tags = raw.get("tags")
+        if isinstance(raw_tags, list):
+            for entry in raw_tags:
+                if not isinstance(entry, dict):
+                    continue
+                category = str(entry.get("category", entry.get("type", ""))).casefold()
+                name = entry.get("name")
+                if category in categories and isinstance(name, str) and name:
+                    tags.add(name.casefold())
+        return tuple(sorted(tags))
 
     @staticmethod
     def _rating_matches(value: str, choice: str) -> bool:

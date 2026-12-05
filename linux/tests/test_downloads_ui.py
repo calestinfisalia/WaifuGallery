@@ -86,6 +86,61 @@ class DownloadsUiTests(unittest.TestCase):
         dialog.close()
         QTest.qWait(0)
 
+    def test_active_downloads_stay_above_completed_items(self):
+        dialog = DownloadsDialog()
+        dialog.add_download("completed", "completed.jpg", status="Saved: completed.jpg")
+        dialog.add_download("active", "active.jpg", status="Downloading")
+        dialog.add_download("queued", "queued.jpg", status="Queued")
+
+        def filenames():
+            return [
+                dialog.items.itemWidget(dialog.items.item(index))
+                .findChild(QLabel, "downloadFilename")
+                .text()
+                for index in range(dialog.items.count())
+            ]
+
+        self.assertEqual(filenames(), ["queued.jpg", "active.jpg", "completed.jpg"])
+
+        dialog.update_download("queued", "Saved: queued.jpg")
+
+        self.assertEqual(filenames(), ["active.jpg", "queued.jpg", "completed.jpg"])
+        dialog.close()
+        QTest.qWait(0)
+
+    def test_completed_post_index_survives_history_clear_and_restart(self):
+        parent = QWidget()
+        parent.settings = MemorySettings()
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "waifu-kafka-post.jpg"
+            path.write_bytes(b"image")
+            post = ImagePost(
+                post_id="rule34-123",
+                provider="Rule34.xxx",
+                image_url="https://example.com/image.jpg",
+                preview_urls=(),
+                rating="q",
+                tags=frozenset(),
+            )
+            dialog = DownloadsDialog(parent)
+            dialog.add_download(
+                "download-1",
+                path.name,
+                str(path),
+                f"Saved: {path}",
+                post=post,
+            )
+
+            self.assertTrue(dialog.has_saved_post(post))
+            dialog.clear_history()
+            restored = DownloadsDialog(parent)
+            self.assertTrue(restored.has_saved_post(post))
+            self.assertEqual(restored.history, {})
+
+        dialog.close()
+        restored.close()
+        QTest.qWait(0)
+
     def test_failed_download_can_be_retried_after_restoring_history(self):
         parent = QWidget()
         parent.settings = MemorySettings()

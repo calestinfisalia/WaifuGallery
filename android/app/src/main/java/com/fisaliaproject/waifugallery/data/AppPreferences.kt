@@ -165,6 +165,10 @@ class AppPreferences(context: Context) {
         get() = store.getString("download_history", "[]") ?: "[]"
         set(value) = store.edit().putString("download_history", value).apply()
 
+    var completedDownloadPostIdsJson: String
+        get() = store.getString("completed_download_post_ids", "[]") ?: "[]"
+        set(value) = store.edit().putString("completed_download_post_ids", value).apply()
+
     fun hasSafetyPin(scope: String): Boolean {
         require(scope in SAFETY_PIN_SCOPES)
         return !store.getString("$scope/pin_salt", "").isNullOrBlank() &&
@@ -455,6 +459,8 @@ class AppPreferences(context: Context) {
                     width = item.optInt("width", 0),
                     height = item.optInt("height", 0),
                     sampleUrl = item.optString("sampleUrl", ""),
+                    characterTags = item.optJSONArray("characterTags").toStringList().toSet(),
+                    seriesTags = item.optJSONArray("seriesTags").toStringList().toSet(),
                     videoVariants = item.optJSONArray("videoVariants")?.let { variants ->
                         (0 until variants.length()).mapNotNull { variantIndex ->
                             val variant = variants.optJSONObject(variantIndex) ?: return@mapNotNull null
@@ -587,6 +593,8 @@ class AppPreferences(context: Context) {
                 put("extension", post.extension)
                 put("rating", post.rating)
                 put("tags", JSONArray(post.tags))
+                put("characterTags", JSONArray(post.characterTags))
+                put("seriesTags", JSONArray(post.seriesTags))
                 put("source", post.source)
                 put("artists", JSONArray(post.artists))
                 put("mediaType", post.mediaType)

@@ -35,6 +35,34 @@ import kotlin.coroutines.resume
 
 data class ProviderConnectionStatus(val providerName: String, val message: String)
 
+internal fun categorizedTags(
+    post: JSONObject,
+    fields: List<String>,
+    categories: Set<String>,
+): Set<String> {
+    val result = fields.flatMap { parseTagNames(post.opt(it)) }
+        .mapTo(mutableSetOf()) { it.lowercase() }
+    val rawTags = post.optJSONArray("tags") ?: return result
+    for (index in 0 until rawTags.length()) {
+        val tag = rawTags.optJSONObject(index) ?: continue
+        val category = tag.optString("category", tag.optString("type")).lowercase()
+        val name = tag.optString("name").trim()
+        if (category in categories && name.isNotEmpty()) result += name.lowercase()
+    }
+    return result
+}
+
+private fun parseTagNames(value: Any?): List<String> = when (value) {
+    is String -> value.split(Regex("\\s+")).filter(String::isNotBlank)
+    is JSONArray -> (0 until value.length()).mapNotNull { index ->
+        val item = value.opt(index)
+        val name = if (item is JSONObject) item.optString("name") else value.optString(index)
+        name.takeIf { it.isNotBlank() && it != "null" }
+    }
+    is JSONObject -> value.keys().asSequence().toList()
+    else -> emptyList()
+}
+
 internal fun formatProviderHttpStatus(code: Int, reason: String = ""): String {
     val message = when (code) {
         200 -> "Connection healthy"
@@ -902,9 +930,19 @@ class BooruApi(
         val id = "${provider.name.lowercase()}_${post.optString("id").ifBlank { post.optString("md5", image) }}"
         val dedupeKey = post.optString("md5").takeIf { it.isNotBlank() } ?: image
         val allTags = listOf("tag_string", "tag_string_general", "tag_string_character", "tag_string_copyright", "tag_string_artist", "tags")
-            .flatMap { field -> parseTags(post.opt(field)) }
+            .flatMap { field -> parseTagNames(post.opt(field)) }
             .map { it.lowercase() }
             .toSet()
+        val characterTags = categorizedTags(
+            post,
+            listOf("tag_string_character"),
+            setOf("4", "character"),
+        )
+        val seriesTags = categorizedTags(
+            post,
+            listOf("tag_string_copyright", "tag_string_series"),
+            setOf("3", "copyright", "series"),
+        )
         val ext = (post.optString("file_ext").takeIf { it.isNotBlank() } ?: image.substringBefore('?').substringAfterLast('.', "jpg")).lowercase()
         val rating = normalizeRating(provider, post.optString("rating", "").lowercase())
         val width = post.optInt("width", 0).coerceAtLeast(0)
@@ -941,6 +979,8 @@ class BooruApi(
             height = height,
             videoVariants = videoVariants,
             sampleUrl = sample,
+            characterTags = characterTags,
+            seriesTags = seriesTags,
         )
     }
 
@@ -963,13 +1003,6 @@ class BooruApi(
             "explicit" -> "e"
             else -> rating
         }
-
-    private fun parseTags(value: Any?): List<String> = when (value) {
-        is String -> value.split(Regex("\\s+")).filter(String::isNotBlank)
-        is JSONArray -> (0 until value.length()).mapNotNull { value.optString(it).takeIf(String::isNotBlank) }
-        is JSONObject -> value.keys().asSequence().toList()
-        else -> emptyList()
-    }
 
     private fun firstNonEmpty(post: JSONObject, vararg fields: String): String? =
         fields.firstNotNullOfOrNull { field -> post.optString(field).takeIf { it.isNotBlank() && it != "null" } }

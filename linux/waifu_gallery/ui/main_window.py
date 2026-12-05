@@ -1,5 +1,6 @@
 import ctypes
 import difflib
+import hashlib
 import os
 import re
 import sys
@@ -1075,6 +1076,18 @@ class MainWindow(QMainWindow):
         for value in saved:
             if not isinstance(value, dict):
                 continue
+            character_tags = value.get("character_tags", [])
+            series_tags = value.get("series_tags", [])
+            if (
+                not isinstance(character_tags, (list, tuple))
+                or any(not isinstance(tag, str) for tag in character_tags)
+            ):
+                character_tags = []
+            if (
+                not isinstance(series_tags, (list, tuple))
+                or any(not isinstance(tag, str) for tag in series_tags)
+            ):
+                series_tags = []
             try:
                 posts.append(ImagePost(
                     post_id=str(value["post_id"]),
@@ -1096,6 +1109,8 @@ class MainWindow(QMainWindow):
                         if isinstance(item, (list, tuple)) and len(item) == 3
                     ),
                     sample_url=str(value.get("sample_url", "")),
+                    character_tags=tuple(character_tags),
+                    series_tags=tuple(series_tags),
                 ))
             except (KeyError, TypeError, ValueError):
                 continue
@@ -1118,6 +1133,8 @@ class MainWindow(QMainWindow):
             "height": post.height,
             "video_variants": [list(item) for item in post.video_variants],
             "sample_url": post.sample_url,
+            "character_tags": list(post.character_tags),
+            "series_tags": list(post.series_tags),
         } for post in posts])
 
     @staticmethod
@@ -1493,6 +1510,8 @@ class MainWindow(QMainWindow):
         queued = 0
         skipped = 0
         blocked = 0
+        verification_errors: list[str] = []
+        legacy_download_stems: set[str] | None = None
         catalog = None
         for post in posts:
             favorite_id = favorite_key(post)
@@ -1504,7 +1523,26 @@ class MainWindow(QMainWindow):
                 continue
             path = self._default_download_path(post)
             path_key = os.path.normcase(os.path.abspath(os.fspath(path)))
-            if path.exists() or path_key in scheduled_paths:
+            if path_key in scheduled_paths:
+                skipped += 1
+                continue
+            try:
+                already_downloaded = (
+                    path.is_file() or self.downloads.has_saved_post(post)
+                )
+                if not already_downloaded:
+                    if legacy_download_stems is None:
+                        legacy_download_stems = self._legacy_download_stems(
+                            path.parent
+                        )
+                    already_downloaded = self._has_existing_favorite_download(
+                        post, path, legacy_download_stems
+                    )
+            except OSError as error:
+                skipped += 1
+                verification_errors.append(str(error))
+                continue
+            if already_downloaded:
                 skipped += 1
                 continue
             if catalog is None:
@@ -1513,11 +1551,16 @@ class MainWindow(QMainWindow):
             scheduled_paths.add(path_key)
             queued += 1
 
-        self.statusBar().showMessage(
+        message = (
             f"Queued {queued} favorite downloads; skipped {skipped} existing or queued files"
-            + (f"; blocked {blocked} by parental controls." if blocked else "."),
-            7000,
+            + (f"; blocked {blocked} by parental controls." if blocked else ".")
         )
+        if verification_errors:
+            message += (
+                " Some files were skipped because existing downloads could not be "
+                f"verified: {verification_errors[0]}"
+            )
+        self.statusBar().showMessage(message, 7000)
 
     def _open_favorite(self, post: ImagePost) -> None:
         if not self._parent_allows_post(post):
@@ -3989,8 +4032,80 @@ class MainWindow(QMainWindow):
         folder = str(self.settings.get("downloads/folder", "")).strip()
         if not folder:
             folder = str(Path.home() / "Pictures" / "Waifu Gallery")
-        extension = Path(post.image_url.split("?", 1)[0]).suffix or ".jpg"
-        return Path(folder) / f"waifu_{post.post_id}{extension}"
+        extension = Path(post.image_url.split("#", 1)[0].split("?", 1)[0]).suffix
+        if not re.fullmatch(r"\.[a-zA-Z0-9]{1,8}", extension):
+            extension = ".jpg"
+
+        compound_character_tag = self._compound_character_tag(post.tags)
+        character_tag = compound_character_tag or next(
+            iter(sorted(post.character_tags, key=str.casefold)),
+            "",
+        )
+        series_tag = next(iter(sorted(post.series_tags, key=str.casefold)), "")
+        compound_tag = re.fullmatch(r"(.+?)_\(([^()]+)\)", character_tag)
+        if compound_tag:
+            character_tag, embedded_series = compound_tag.groups()
+            series_tag = series_tag or embedded_series
+        if not character_tag:
+            character_tag = post.title or next(iter(post.artists), "") or post.provider
+
+        parts = ["waifu", self._download_name_slug(character_tag)]
+        if series_tag:
+            parts.append(self._download_name_slug(series_tag))
+        post_code = hashlib.sha256(
+            f"{post.provider.casefold()}:{post.post_id.casefold()}".encode("utf-8")
+        ).hexdigest()[:10]
+        parts.append(post_code)
+        filename = "-".join(part for part in parts if part)
+        return Path(folder) / f"{filename}{extension.lower()}"
+
+    @staticmethod
+    def _download_name_slug(value: str) -> str:
+        normalized = value.casefold().replace("_", "-")
+        slug = re.sub(r"[^\w-]+", "-", normalized, flags=re.UNICODE)
+        slug = re.sub(r"-{2,}", "-", slug).strip("-._ ")
+        return slug[:48].rstrip("-")
+
+    @staticmethod
+    def _compound_character_tag(tags: frozenset[str]) -> str:
+        candidates = []
+        for tag in tags:
+            match = re.fullmatch(r"(.+?)_\(([^()]+)\)", tag)
+            if not match:
+                continue
+            character, series = match.groups()
+            candidates.append((
+                len(series.split("_")),
+                len(series),
+                len(character),
+                tag.casefold(),
+                tag,
+            ))
+        return max(candidates, default=(0, 0, 0, "", ""))[-1]
+
+    def _has_existing_favorite_download(
+        self,
+        post: ImagePost,
+        path: Path,
+        legacy_download_stems: set[str] | None = None,
+    ) -> bool:
+        if path.is_file() or self.downloads.has_saved_post(post):
+            return True
+        legacy_stem = f"waifu_{post.post_id}".casefold()
+        if legacy_download_stems is None:
+            legacy_download_stems = self._legacy_download_stems(path.parent)
+        return legacy_stem in legacy_download_stems
+
+    @staticmethod
+    def _legacy_download_stems(folder: Path) -> set[str]:
+        if not folder.is_dir():
+            return set()
+        return {
+            candidate.stem.casefold()
+            for candidate in folder.iterdir()
+            if candidate.is_file()
+            and candidate.stem.casefold().startswith("waifu_")
+        }
 
     def _start_download(
         self,

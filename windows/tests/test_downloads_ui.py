@@ -86,6 +86,61 @@ class DownloadsUiTests(unittest.TestCase):
         dialog.close()
         QTest.qWait(0)
 
+    def test_active_downloads_stay_above_completed_items(self):
+        dialog = DownloadsDialog()
+        dialog.add_download("old", "old.mp4", status="Saved: old.mp4")
+        dialog.add_download("active", "active.mp4", status="Downloading: active.mp4")
+        dialog.add_download("new", "new.mp4", status="Saved: new.mp4")
+
+        filenames = []
+        for index in range(dialog.items.count()):
+            row = dialog.items.itemWidget(dialog.items.item(index))
+            filenames.append(row.findChild(QLabel, "downloadFilename").text())
+        self.assertEqual(filenames, ["active.mp4", "new.mp4", "old.mp4"])
+
+        dialog.update_download("active", "Saved: active.mp4")
+        filenames = []
+        for index in range(dialog.items.count()):
+            row = dialog.items.itemWidget(dialog.items.item(index))
+            filenames.append(row.findChild(QLabel, "downloadFilename").text())
+        self.assertEqual(filenames, ["active.mp4", "new.mp4", "old.mp4"])
+
+        dialog.close()
+        QTest.qWait(0)
+
+    def test_completed_post_index_survives_clearing_visible_history(self):
+        parent = QWidget()
+        parent.settings = MemorySettings()
+        dialog = DownloadsDialog(parent)
+        post = ImagePost(
+            post_id="danbooru-123",
+            provider="Danbooru",
+            image_url="https://example.com/image.jpg",
+            preview_urls=(),
+            rating="s",
+            tags=frozenset(),
+        )
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "old-name.jpg"
+            path.write_bytes(b"image")
+            dialog.add_download(
+                "download-1",
+                path.name,
+                str(path),
+                f"Saved: {path}",
+                post=post,
+            )
+            dialog.clear_history()
+            self.assertTrue(dialog.has_saved_post(post))
+
+            restored = DownloadsDialog(parent)
+            self.assertTrue(restored.has_saved_post(post))
+            restored.close()
+
+        dialog.close()
+        QTest.qWait(0)
+
     def test_failed_download_can_be_retried_after_restoring_history(self):
         parent = QWidget()
         parent.settings = MemorySettings()

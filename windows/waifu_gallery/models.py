@@ -18,6 +18,8 @@ class ImagePost:
     height: int = 0
     video_variants: tuple[tuple[str, int, int], ...] = ()
     sample_url: str = ""
+    character_tags: tuple[str, ...] = ()
+    series_tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

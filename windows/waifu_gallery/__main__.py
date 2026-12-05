@@ -31,6 +31,7 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Waifu Gallery")
     app.setOrganizationName("Fisalia Cantarella")
+    app.setWindowIcon(MainWindow._app_icon())
     window_monitor = None
     if sys.platform == "win32":
         from .window_diagnostics import WindowsWindowMonitor
@@ -50,7 +51,6 @@ def main() -> int:
     if window_monitor is not None:
         app.aboutToQuit.connect(window_monitor.stop)
     window = MainWindow()
-    app.setWindowIcon(window.windowIcon())
     window.show()
     return app.exec()
 

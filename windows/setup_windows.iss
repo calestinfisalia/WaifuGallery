@@ -48,8 +48,8 @@ Source: "{#WindowsDistDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesub
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Waifu Gallery.exe"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Waifu Gallery.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Waifu Gallery.exe"; AppUserModelID: "Fisalia.WaifuGallery"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Waifu Gallery.exe"; AppUserModelID: "Fisalia.WaifuGallery"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Waifu Gallery.exe"; Description: "Launch Waifu Gallery"; Flags: nowait postinstall skipifsilent

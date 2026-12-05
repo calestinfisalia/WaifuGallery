@@ -336,6 +336,10 @@ class FavoritesLoadingTests(unittest.TestCase):
             def __init__(self):
                 self.show_calls = 0
                 self.raise_calls = 0
+                self.saved_post_ids = {"provider-2"}
+
+            def has_saved_post(self, post):
+                return post.post_id in self.saved_post_ids
 
             def show(self):
                 self.show_calls += 1
@@ -367,6 +371,19 @@ class FavoritesLoadingTests(unittest.TestCase):
             def _default_download_path(self, post):
                 return MainWindow._default_download_path(self, post)
 
+            def _download_name_slug(self, value):
+                return MainWindow._download_name_slug(value)
+
+            def _has_existing_favorite_download(
+                self, post, path, legacy_download_stems=None
+            ):
+                return MainWindow._has_existing_favorite_download(
+                    self, post, path, legacy_download_stems
+                )
+
+            def _legacy_download_stems(self, folder):
+                return MainWindow._legacy_download_stems(folder)
+
             def statusBar(self):
                 return self.status_bar
 
@@ -383,10 +400,18 @@ class FavoritesLoadingTests(unittest.TestCase):
                 "safe",
                 frozenset(),
             )
-            new_post = ImagePost(
+            indexed_post = ImagePost(
                 "provider-2",
                 "provider",
                 "https://example.invalid/2.png",
+                (),
+                "safe",
+                frozenset(),
+            )
+            new_post = ImagePost(
+                "provider-3",
+                "provider",
+                "https://example.invalid/3.png",
                 (),
                 "safe",
                 frozenset(),
@@ -395,15 +420,18 @@ class FavoritesLoadingTests(unittest.TestCase):
             window = FakeWindow(folder)
 
             MainWindow._queue_favorite_downloads(
-                window, [existing, new_post, new_post]
+                window, [existing, indexed_post, new_post, new_post]
             )
 
         self.assertEqual(len(window.queued), 1)
         self.assertEqual(window.queued[0][0], new_post)
-        self.assertEqual(window.queued[0][1].name, "waifu_provider-2.png")
+        self.assertRegex(
+            window.queued[0][1].name,
+            r"^waifu-provider-[0-9a-f]{10}\.png$",
+        )
         self.assertEqual(window.downloads.show_calls, 0)
         self.assertEqual(window.downloads.raise_calls, 0)
-        self.assertIn("skipped 1 existing or queued files", window.status_bar.message)
+        self.assertIn("skipped 2 existing or queued files", window.status_bar.message)
 
 
 if __name__ == "__main__":

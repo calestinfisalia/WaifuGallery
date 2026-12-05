@@ -24,6 +24,8 @@ import com.fisaliaproject.waifugallery.data.SearchSuggestionCacheEntry
 import com.fisaliaproject.waifugallery.data.UserDataBackup
 import com.fisaliaproject.waifugallery.data.UserDataBackupCodec
 import com.fisaliaproject.waifugallery.data.VideoVariant
+import com.fisaliaproject.waifugallery.data.downloadFilename
+import com.fisaliaproject.waifugallery.data.downloadIdentity
 import com.fisaliaproject.waifugallery.data.originalImageUrl
 import org.json.JSONArray
 import org.json.JSONObject
@@ -58,6 +60,33 @@ data class DownloadItem(
     val savedUri: String? = null,
     val savedLocation: String? = null,
 )
+
+internal fun orderDownloadItems(items: List<DownloadItem>): List<DownloadItem> {
+    val (active, finished) = items.partition {
+        it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING
+    }
+    return active + finished
+}
+
+internal fun filterNewDownloadPosts(
+    posts: List<ImagePost>,
+    downloads: List<DownloadItem>,
+    completedPostIds: Set<String>,
+): List<ImagePost> {
+    val uniquePosts = posts.distinctBy { it.dedupeKey.ifBlank { it.id } }
+    val existingPosts = downloads
+        .filter { it.status != DownloadStatus.FAILED && it.status != DownloadStatus.CANCELLED }
+        .map { it.post }
+    val existingIds = existingPosts.mapTo(mutableSetOf()) { it.id }
+    val existingDedupeKeys = existingPosts.mapNotNullTo(mutableSetOf()) {
+        it.dedupeKey.takeIf(String::isNotBlank)
+    }
+    return uniquePosts.filterNot { post ->
+        post.downloadIdentity() in completedPostIds ||
+            post.id in existingIds ||
+            (post.dedupeKey.isNotBlank() && post.dedupeKey in existingDedupeKeys)
+    }
+}
 
 private data class SavedDownload(val uri: Uri, val location: String)
 
@@ -137,6 +166,7 @@ data class UiState(
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     val preferences = AppPreferences(application)
+    private val completedPostIds = restoreCompletedPostIds()
     private val api = BooruApi(
         useDoh = { preferences.useDoh },
         gelbooruCredentials = { preferences.gelbooruUserId to preferences.gelbooruApiKey },
@@ -198,6 +228,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingGalleryFilters: Pair<String, RatingFilter>? = null
 
     init {
+        rememberCompletedPostsFromHistory()
         persistDownloadHistory()
         refreshRandom()
         checkForReleaseUpdate()
@@ -1268,16 +1299,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun queueDownloads(posts: List<ImagePost>) {
         val uniquePosts = posts.distinctBy { it.dedupeKey.ifBlank { it.id } }
-        val existingPosts = _state.value.downloads
-            .filter { it.status != DownloadStatus.FAILED && it.status != DownloadStatus.CANCELLED }
-            .map { it.post }
-        val existingIds = existingPosts.mapTo(mutableSetOf()) { it.id }
-        val existingDedupeKeys = existingPosts.mapNotNullTo(mutableSetOf()) {
-            it.dedupeKey.takeIf { key -> key.isNotBlank() }
-        }
-        val newPosts = uniquePosts.filterNot { post ->
-            post.id in existingIds || (post.dedupeKey.isNotBlank() && post.dedupeKey in existingDedupeKeys)
-        }
+        val newPosts = filterNewDownloadPosts(uniquePosts, _state.value.downloads, completedPostIds)
         val skipped = uniquePosts.size - newPosts.size
         if (newPosts.isEmpty()) {
             _state.update {
@@ -1291,7 +1313,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val notice = "Added ${newItems.size} media to the download queue" +
             if (skipped > 0) "; skipped $skipped already saved or queued" else ""
         _state.update {
-            it.copy(downloads = it.downloads + newItems, error = null, notice = notice)
+            it.copy(
+                downloads = orderDownloadItems(it.downloads + newItems),
+                error = null,
+                notice = notice,
+            )
         }
         persistDownloadHistory()
         processDownloadQueue()
@@ -1299,7 +1325,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun retryDownload(id: String) {
         _state.update { state ->
-            state.copy(downloads = state.downloads.map { if (it.id == id && it.status == DownloadStatus.FAILED) it.copy(status = DownloadStatus.QUEUED, error = null, progress = 0f) else it })
+            state.copy(
+                downloads = orderDownloadItems(
+                    state.downloads.map {
+                        if (it.id == id && it.status == DownloadStatus.FAILED) {
+                            it.copy(status = DownloadStatus.QUEUED, error = null, progress = 0f)
+                        } else {
+                            it
+                        }
+                    },
+                ),
+            )
         }
         persistDownloadHistory()
         processDownloadQueue()
@@ -1312,13 +1348,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (failedIds.isEmpty()) return
         _state.update { state ->
             state.copy(
-                downloads = state.downloads.map {
-                    if (it.id in failedIds && it.status == DownloadStatus.FAILED) {
-                        it.copy(status = DownloadStatus.QUEUED, error = null, progress = 0f)
-                    } else {
-                        it
-                    }
-                },
+                downloads = orderDownloadItems(
+                    state.downloads.map {
+                        if (it.id in failedIds && it.status == DownloadStatus.FAILED) {
+                            it.copy(status = DownloadStatus.QUEUED, error = null, progress = 0f)
+                        } else {
+                            it
+                        }
+                    },
+                ),
             )
         }
         persistDownloadHistory()
@@ -1374,7 +1412,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         downloadJob = viewModelScope.launch {
             while (true) {
                 val next = _state.value.downloads.firstOrNull { it.status == DownloadStatus.QUEUED } ?: break
-                _state.update { state -> state.copy(downloads = state.downloads.map { if (it.id == next.id) it.copy(status = DownloadStatus.DOWNLOADING, error = null, progress = 0f) else it }) }
+                _state.update { state ->
+                    state.copy(
+                        downloads = orderDownloadItems(
+                            state.downloads.map {
+                                if (it.id == next.id) {
+                                    it.copy(status = DownloadStatus.DOWNLOADING, error = null, progress = 0f)
+                                } else {
+                                    it
+                                }
+                            },
+                        ),
+                    )
+                }
                 persistDownloadHistory()
                 try {
                     activeDownloadId = next.id
@@ -1400,16 +1450,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     } finally {
                         downloaded.delete()
                     }
+                    rememberCompletedPost(next.post)
                     _state.update { state ->
                         state.copy(
-                            downloads = state.downloads.map {
-                                if (it.id == next.id) it.copy(
-                                    status = DownloadStatus.SAVED,
-                                    progress = 1f,
-                                    savedUri = savedDownload.uri.toString(),
-                                    savedLocation = savedDownload.location,
-                                ) else it
-                            },
+                            downloads = orderDownloadItems(
+                                state.downloads.map {
+                                    if (it.id == next.id) it.copy(
+                                        status = DownloadStatus.SAVED,
+                                        progress = 1f,
+                                        savedUri = savedDownload.uri.toString(),
+                                        savedLocation = savedDownload.location,
+                                    ) else it
+                                },
+                            ),
                             notice = "Media saved",
                         )
                     }
@@ -1417,19 +1470,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (_: DownloadCancelledException) {
                     cancelledDownloadIds.remove(next.id)
                     _state.update { state ->
-                        state.copy(downloads = state.downloads.map {
-                            if (it.id == next.id) it.copy(
-                                status = DownloadStatus.CANCELLED,
-                                error = null,
-                                progress = null,
-                            ) else it
-                        })
+                        state.copy(
+                            downloads = orderDownloadItems(
+                                state.downloads.map {
+                                    if (it.id == next.id) it.copy(
+                                        status = DownloadStatus.CANCELLED,
+                                        error = null,
+                                        progress = null,
+                                    ) else it
+                                },
+                            ),
+                        )
                     }
                     persistDownloadHistory()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    _state.update { state -> state.copy(downloads = state.downloads.map { if (it.id == next.id) it.copy(status = DownloadStatus.FAILED, error = error.message ?: "Download failed") else it }) }
+                    _state.update { state ->
+                        state.copy(
+                            downloads = orderDownloadItems(
+                                state.downloads.map {
+                                    if (it.id == next.id) {
+                                        it.copy(status = DownloadStatus.FAILED, error = error.message ?: "Download failed")
+                                    } else {
+                                        it
+                                    }
+                                },
+                            ),
+                        )
+                    }
                     persistDownloadHistory()
                 } finally {
                     activeDownloadCall = null
@@ -1461,7 +1530,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (error: Exception) {
             throw IllegalStateException("Saved download history could not be read.", error)
         }
-        return (0 until entries.length()).mapNotNull { index ->
+        return orderDownloadItems((0 until entries.length()).mapNotNull { index ->
             val item = entries.optJSONObject(index)
             if (item == null) {
                 Log.w("WaifuGallery", "Skipped an invalid download history entry.")
@@ -1486,7 +1555,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Log.w("WaifuGallery", "Skipped an unreadable download history entry.", error)
                 null
             }
-        }
+        })
     }
 
     private fun ImagePost.toDownloadJson() = JSONObject().apply {
@@ -1499,6 +1568,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         put("extension", extension)
         put("rating", rating)
         put("tags", JSONArray(tags))
+        put("characterTags", JSONArray(characterTags))
+        put("seriesTags", JSONArray(seriesTags))
         put("source", source)
         put("artists", JSONArray(artists))
         put("mediaType", mediaType)
@@ -1531,6 +1602,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             extension = optString("extension", "jpg"),
             rating = optString("rating"),
             tags = optJSONArray("tags").stringList().toSet(),
+            characterTags = optJSONArray("characterTags").stringList().toSet(),
+            seriesTags = optJSONArray("seriesTags").stringList().toSet(),
             source = optString("source"),
             artists = optJSONArray("artists").stringList(),
             mediaType = mediaType,
@@ -1551,6 +1624,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun JSONArray?.stringList(): List<String> = this?.let { array ->
         (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
     }.orEmpty()
+
+    private fun restoreCompletedPostIds(): MutableSet<String> {
+        val entries = try {
+            JSONArray(preferences.completedDownloadPostIdsJson)
+        } catch (error: Exception) {
+            throw IllegalStateException("Saved completed download index could not be read.", error)
+        }
+        return (0 until entries.length())
+            .mapNotNull { entries.optString(it).takeIf(String::isNotBlank) }
+            .toMutableSet()
+    }
+
+    private fun rememberCompletedPostsFromHistory() {
+        val savedIds = _state.value.downloads
+            .filter { it.status == DownloadStatus.SAVED }
+            .map { it.post.downloadIdentity() }
+        if (completedPostIds.addAll(savedIds)) persistCompletedPostIds()
+    }
+
+    private fun rememberCompletedPost(post: ImagePost) {
+        if (completedPostIds.add(post.downloadIdentity())) persistCompletedPostIds()
+    }
+
+    private fun persistCompletedPostIds() {
+        preferences.completedDownloadPostIdsJson = JSONArray().apply {
+            completedPostIds.sorted().forEach(::put)
+        }.toString()
+    }
 
     private fun downloadToCache(
         post: ImagePost,
@@ -1625,7 +1726,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun writeImage(post: ImagePost, source: File): SavedDownload {
         val app = getApplication<Application>()
-        val name = "waifu_${post.id.substringAfterLast(':').replace(Regex("[^A-Za-z0-9_-]"), "_")}.${post.extension.ifBlank { "jpg" }}"
+        val name = post.downloadFilename()
         val mime = if (post.mediaType == "video") "video/${post.extension.lowercase().ifBlank { "mp4" }}" else when (post.extension.lowercase()) {
             "png" -> "image/png"
             "webp" -> "image/webp"

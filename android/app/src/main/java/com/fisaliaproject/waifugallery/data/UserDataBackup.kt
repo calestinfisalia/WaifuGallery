@@ -221,6 +221,8 @@ object UserDataBackupCodec {
         put("preview_urls", JSONArray(post.thumbnailCandidates.ifEmpty { listOf(post.thumbnailUrl) }))
         put("rating", post.rating)
         put("tags", JSONArray(post.tags.sorted()))
+        put("character_tags", JSONArray(post.characterTags.sorted()))
+        put("series_tags", JSONArray(post.seriesTags.sorted()))
         put("artists", JSONArray(post.artists))
         put("source", post.source)
         put("checksum", "")
@@ -312,6 +314,8 @@ object UserDataBackupCodec {
                 },
                 rating = item.optionalString("rating", "q"),
                 tags = item.stringList("tags").toSet(),
+                characterTags = item.stringList("character_tags").toSet(),
+                seriesTags = item.stringList("series_tags").toSet(),
                 source = item.optionalString("source", ""),
                 artists = item.stringList("artists"),
                 mediaType = item.optionalString("media_type", "image"),

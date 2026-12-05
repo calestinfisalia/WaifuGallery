@@ -306,6 +306,9 @@ class FavoritesLoadingTests(unittest.TestCase):
                 self.show_calls = 0
                 self.raise_calls = 0
 
+            def has_saved_post(self, _post):
+                return False
+
             def show(self):
                 self.show_calls += 1
 
@@ -336,6 +339,17 @@ class FavoritesLoadingTests(unittest.TestCase):
             def _default_download_path(self, post):
                 return MainWindow._default_download_path(self, post)
 
+            def _download_name_slug(self, value):
+                return MainWindow._download_name_slug(value)
+
+            def _has_existing_favorite_download(self, post, path, stems=None):
+                return MainWindow._has_existing_favorite_download(
+                    self, post, path, stems
+                )
+
+            def _legacy_download_stems(self, folder):
+                return MainWindow._legacy_download_stems(folder)
+
             def statusBar(self):
                 return self.status_bar
 
@@ -365,7 +379,10 @@ class FavoritesLoadingTests(unittest.TestCase):
 
         self.assertEqual(len(window.queued), 1)
         self.assertEqual(window.queued[0][0], new_post)
-        self.assertEqual(window.queued[0][1].name, "waifu_provider-2.png")
+        self.assertRegex(
+            window.queued[0][1].name,
+            r"^waifu-provider-[0-9a-f]{10}\.png$",
+        )
         self.assertEqual(window.downloads.show_calls, 0)
         self.assertEqual(window.downloads.raise_calls, 0)
         self.assertIn("skipped 1 existing or queued files", window.status_bar.message)

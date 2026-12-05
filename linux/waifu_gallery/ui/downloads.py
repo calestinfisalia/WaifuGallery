@@ -67,8 +67,11 @@ class DownloadsDialog(FramelessResizableDialog):
         layout.addWidget(self.items, 1)
         outer.addWidget(surface)
         self.records: dict[str, tuple[QLabel, QLabel, QProgressBar, QPushButton]] = {}
+        self.rows: dict[str, QWidget] = {}
+        self.items_by_key: dict[str, QListWidgetItem] = {}
         self.history: dict[str, dict[str, object]] = {}
         self.settings = getattr(parent, "settings", None)
+        self.completed_post_paths = self._restore_completed_post_paths()
         icon_factory = getattr(parent, "_icon", None)
         self.download_icon = icon_factory("download") if callable(icon_factory) else QIcon()
         self._restore_history()
@@ -76,6 +79,8 @@ class DownloadsDialog(FramelessResizableDialog):
     def clear_history(self) -> None:
         self.items.clear()
         self.records.clear()
+        self.rows.clear()
+        self.items_by_key.clear()
         self.history.clear()
         self._save_history()
 
@@ -144,8 +149,11 @@ class DownloadsDialog(FramelessResizableDialog):
         item.setSizeHint(QSize(0, 68))
         self.items.insertItem(0, item)
         self.items.setItemWidget(item, row)
+        self.rows[key] = row
+        self.items_by_key[key] = item
         self.records[key] = (filename_label, status_label, progress, cancel)
         self.update_download(key, status, persist=False)
+        self._keep_active_items_at_top(key, force=True)
         if persist:
             self._save_history()
 
@@ -164,6 +172,8 @@ class DownloadsDialog(FramelessResizableDialog):
         status_changed = history_record is not None and history_record["status"] != state
         if history_record is not None:
             history_record["status"] = state
+            if state.startswith("Saved:"):
+                self._remember_saved_post(history_record)
         display_state = state
         if state.startswith("Downloading"):
             display_state = (
@@ -213,6 +223,22 @@ class DownloadsDialog(FramelessResizableDialog):
             progress_bar.show()
         if persist and status_changed:
             self._save_history()
+        if status_changed:
+            self._keep_active_items_at_top(key, force=True)
+
+    def has_saved_post(self, post: ImagePost) -> bool:
+        identity = self._post_identity(post.provider, post.post_id)
+        paths = self.completed_post_paths.get(identity, [])
+        existing_paths = [path for path in paths if Path(path).is_file()]
+        if existing_paths:
+            if existing_paths != paths:
+                self.completed_post_paths[identity] = existing_paths
+                self._save_completed_post_paths()
+            return True
+        if identity in self.completed_post_paths:
+            self.completed_post_paths.pop(identity)
+            self._save_completed_post_paths()
+        return False
 
     def _activate_download_action(self, key: str) -> None:
         record = self.history.get(key)
@@ -332,13 +358,88 @@ class DownloadsDialog(FramelessResizableDialog):
         entries = [{"id": key, **record} for key, record in self.history.items()]
         self.settings.set("downloads/history", json.dumps(entries))
 
+    def _restore_completed_post_paths(self) -> dict[str, list[str]]:
+        if self.settings is None:
+            return {}
+        raw_paths = self.settings.get("downloads/completed_post_paths", "{}")
+        entries = json.loads(str(raw_paths))
+        if not isinstance(entries, dict):
+            raise ValueError("Saved completed download index must be an object.")
+        paths_by_post: dict[str, list[str]] = {}
+        for identity, paths in entries.items():
+            if (
+                not isinstance(identity, str)
+                or not isinstance(paths, list)
+                or any(not isinstance(path, str) or not path for path in paths)
+            ):
+                raise ValueError("Saved completed download index is invalid.")
+            paths_by_post[identity] = list(dict.fromkeys(paths))
+        return paths_by_post
+
+    def _remember_saved_post(self, record: dict[str, object]) -> None:
+        post = self._deserialize_post(record.get("post"))
+        path = record.get("path")
+        if post is None or not isinstance(path, str) or not path:
+            return
+        identity = self._post_identity(post.provider, post.post_id)
+        paths = self.completed_post_paths.setdefault(identity, [])
+        if path not in paths:
+            paths.append(path)
+            self._save_completed_post_paths()
+
+    def _save_completed_post_paths(self) -> None:
+        if self.settings is not None:
+            self.settings.set(
+                "downloads/completed_post_paths",
+                json.dumps(self.completed_post_paths),
+            )
+
     @staticmethod
-    def _serialize_post(post: ImagePost) -> dict[str, str]:
+    def _post_identity(provider: str, post_id: str) -> str:
+        return f"{provider.casefold()}:{post_id.casefold()}"
+
+    def _is_active(self, key: str) -> bool:
+        record = self.history.get(key)
+        status = str(record.get("status", "")) if record else ""
+        return (
+            status == "Queued"
+            or status.startswith("Downloading")
+            or status.startswith("Cancelling")
+        )
+
+    def _keep_active_items_at_top(self, key: str, *, force: bool = False) -> None:
+        item = self.items_by_key.get(key)
+        if item is None:
+            return
+        current_row = self.items.row(item)
+        active_count = sum(
+            self._is_active(item_key)
+            for item_key in self.items_by_key
+            if item_key != key
+        )
+        is_active = self._is_active(key)
+        target_row = 0 if is_active else active_count
+        if not force and (
+            (is_active and current_row < active_count)
+            or (not is_active and current_row >= active_count)
+        ):
+            return
+        if current_row == target_row:
+            return
+        row_widget = self.rows[key]
+        moved_item = self.items.takeItem(current_row)
+        self.items.insertItem(target_row, moved_item)
+        self.items.setItemWidget(moved_item, row_widget)
+
+    @staticmethod
+    def _serialize_post(post: ImagePost) -> dict[str, object]:
         return {
             "post_id": post.post_id,
             "provider": post.provider,
             "image_url": post.image_url,
             "media_type": post.media_type,
+            "character_tags": list(post.character_tags),
+            "series_tags": list(post.series_tags),
         }
 
     @staticmethod
@@ -349,9 +450,17 @@ class DownloadsDialog(FramelessResizableDialog):
         provider = value.get("provider")
         image_url = value.get("image_url")
         media_type = value.get("media_type", "image")
+        character_tags = value.get("character_tags", [])
+        series_tags = value.get("series_tags", [])
         if not all(isinstance(item, str) and item for item in (post_id, provider, image_url)):
             return None
-        if not isinstance(media_type, str):
+        if (
+            not isinstance(media_type, str)
+            or not isinstance(character_tags, list)
+            or any(not isinstance(item, str) for item in character_tags)
+            or not isinstance(series_tags, list)
+            or any(not isinstance(item, str) for item in series_tags)
+        ):
             return None
         return ImagePost(
             post_id=post_id,
@@ -361,4 +470,6 @@ class DownloadsDialog(FramelessResizableDialog):
             rating="",
             tags=frozenset(),
             media_type=media_type,
+            character_tags=tuple(character_tags),
+            series_tags=tuple(series_tags),
         )
