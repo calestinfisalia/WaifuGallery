@@ -134,7 +134,7 @@ On Windows, the app records its own top-level window and small centered Qt widge
 - **Installer metadata:** show Fisalia Project as the publisher.
 - **Backup and restore:** preserve character and series tag categories for favorites across platforms.
 - Windows source version: 0.1.31.
-- Release assets are built locally and have not yet been published.
+- Release assets: [Setup installer](https://github.com/calestinfisalia/WaifuGallery/releases/download/windows-v0.1.31/WaifuGallery-Setup-x64.exe) and [portable app](https://github.com/calestinfisalia/WaifuGallery/releases/download/windows-v0.1.31/WaifuGallery-Portable-x64.exe).
 
 ## Windows 0.1.27
 
