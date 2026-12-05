@@ -127,12 +127,13 @@ The preview displays a mock 57% progress value; its disabled button cannot start
 
 On Windows, the app records its own top-level window and small centered Qt widget/window show/hide events to help diagnose brief popups. The rotating log is at `%LOCALAPPDATA%\WaifuGallery\logs\window-events.log`; it includes the window class/title/bounds and for centered Qt popups their object name and parent chain. It does not record widget text, tooltips, or accessibility labels.
 
-## Windows 0.1.30 (release build prepared)
+## Windows 0.1.31 (release build prepared)
 
-- **NSFW filter:** include Questionable (Q) and Explicit (E) posts together by default, or select either rating separately in Settings → Filters → Default rating.
-- **Video player:** fix the volume slider control appearing as a square instead of a round knob.
-- **Backup and restore:** preserve the selected NSFW rating level, while existing backups default to Questionable + Explicit.
-- Windows source version: 0.1.30.
+- **Downloads:** use searchable character/series filenames with stable post codes, skip saved posts and legacy downloads, and keep active or queued items above completed history.
+- **Application icon:** align the installer shortcuts' AppUserModelID with the running app so the taskbar icon can be grouped correctly.
+- **Installer metadata:** show Fisalia Project as the publisher.
+- **Backup and restore:** preserve character and series tag categories for favorites across platforms.
+- Windows source version: 0.1.31.
 - Release assets are built locally and have not yet been published.
 
 ## Windows 0.1.27

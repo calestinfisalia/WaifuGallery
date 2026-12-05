@@ -374,6 +374,9 @@ class FavoritesLoadingTests(unittest.TestCase):
             def _download_name_slug(self, value):
                 return MainWindow._download_name_slug(value)
 
+            def _compound_character_tag(self, tags):
+                return MainWindow._compound_character_tag(tags)
+
             def _has_existing_favorite_download(
                 self, post, path, legacy_download_stems=None
             ):

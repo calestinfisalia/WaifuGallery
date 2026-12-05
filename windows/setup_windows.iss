@@ -1,6 +1,6 @@
 #define AppName "Waifu Gallery"
 #ifndef AppVersion
-  #define AppVersion "0.1.30"
+  #define AppVersion "0.1.31"
 #endif
 #ifndef WindowsDistDir
   #define WindowsDistDir "dist\Waifu Gallery"
@@ -13,7 +13,7 @@
 AppId={{92DCD184-6B4A-4B3E-B461-7A6E91F1B0D5}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppPublisher=Fisalia Cantarella
+AppPublisher=Fisalia Project
 DefaultDirName={localappdata}\Programs\Waifu Gallery
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
