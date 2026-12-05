@@ -2,7 +2,7 @@
 
 Waifu Gallery for Android is a standalone Kotlin/Jetpack Compose implementation. It was written for this project with its own provider, search, and gallery code; the general idea of browsing random waifu images was inspired by [NyarchLinux/WaifuDownloader](https://github.com/NyarchLinux/WaifuDownloader). It does not include the original GTK source or launcher artwork. New builds use the Android package ID `com.fisaliaproject.waifugallery`. Releases through `android-v0.1.32` use the legacy ID `com.fisalia.waifugallery`; `android-v0.1.33` is the new package release.
 
-The latest published Android package version is `0.1.33` (`versionCode` `31`). Android's version can advance independently from Windows and Linux.
+The latest published Android package version is `0.1.34` (`versionCode` `32`). Android's version can advance independently from Windows and Linux.
 
 The custom Waifu Gallery launcher icon is not included yet. Android uses its generic fallback icon until the new artwork is added. Toolbar symbols use AndroidX Compose Material Icons from the declared dependency.
 
@@ -45,12 +45,13 @@ The legacy package uses the `android` update-feed entry. The new package selects
 
 After updating to legacy bridge `0.1.33`, open **Settings → Updates → Download new app manually** to visit the new package's GitHub Release page. The new APK installs as a separate app. Export a backup from the legacy app first, import it into the new app, and uninstall the legacy app only after confirming the backup has imported correctly.
 
-## Android 0.1.34 (release build prepared)
+## Android 0.1.34 (new package)
 
 - **Downloads:** use searchable character/series filenames, retain completed post IDs after clearing history, and keep active or queued items above completed downloads.
 - **Favorites and backups:** preserve provider character/series tag categories.
 - Package ID: `com.fisaliaproject.waifugallery`; `versionCode`: `32`.
-- The signed release APK has been built locally and verified against the dedicated release certificate. It has not yet been published; the update feed remains on `0.1.33`.
+- Release artifact: [`app-release.apk`](https://github.com/calestinfisalia/WaifuGallery/releases/download/android-v0.1.34/app-release.apk).
+- Update feed: `android_new` → `android-v0.1.34`.
 
 ## Android 0.1.33 (new package)
 
