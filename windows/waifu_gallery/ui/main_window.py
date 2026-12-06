@@ -188,6 +188,27 @@ class GalleryTitleBar(QWidget):
         self.home_button.hide()
         self.home_button.installEventFilter(self)
         self.home_button.clicked.connect(window.go_home)
+        self.search_history_back_button = window._icon_button(
+            "chevron-left", "Previous search"
+        )
+        self.search_history_back_button.setFixedSize(30, 30)
+        self.search_history_back_button.setIconSize(QSize(16, 16))
+        self.search_history_back_button.setEnabled(False)
+        self.search_history_back_button.clicked.connect(
+            window.navigate_search_history_back
+        )
+        self.search_history_forward_button = window._icon_button(
+            "chevron-right", "Next search"
+        )
+        self.search_history_forward_button.setFixedSize(30, 30)
+        self.search_history_forward_button.setIconSize(QSize(16, 16))
+        self.search_history_forward_button.setEnabled(False)
+        self.search_history_forward_button.clicked.connect(
+            window.navigate_search_history_forward
+        )
+        self.navigation_layout.addWidget(self.home_button)
+        self.navigation_layout.addWidget(self.search_history_back_button)
+        self.navigation_layout.addWidget(self.search_history_forward_button)
         self._search_target_geometry = QRect()
         self._search_geometry_initialized = False
         self._search_geometry_timer = QTimer(self)
@@ -323,9 +344,16 @@ class GalleryTitleBar(QWidget):
                     item.setSizeHint(QSize(row_width, 34))
 
     def add_navigation_action(self, button: QPushButton) -> None:
-        self.navigation_layout.addWidget(button)
-        if button is not self.home_button:
+        if button is self.home_button:
+            if self.navigation_layout.indexOf(button) < 0:
+                self.navigation_layout.addWidget(button)
+            return
+        home_index = self.navigation_layout.indexOf(self.home_button)
+        if home_index < 0:
+            self.navigation_layout.addWidget(button)
             self.navigation_layout.addWidget(self.home_button)
+        else:
+            self.navigation_layout.insertWidget(home_index, button)
 
     def refresh_search_icon(self) -> None:
         self.search_action.setIcon(self.main_window._icon("search"))
@@ -500,6 +528,12 @@ class MainWindow(QMainWindow):
     _SWP_NOZORDER = 0x0004
     _SWP_NOACTIVATE = 0x0010
     _SWP_FRAMECHANGED = 0x0020
+    _WM_XBUTTONDOWN = 0x020B
+    _WM_APPCOMMAND = 0x0319
+    _APPCOMMAND_BROWSER_BACKWARD = 1
+    _APPCOMMAND_BROWSER_FORWARD = 2
+    _XBUTTON1 = 1
+    _XBUTTON2 = 2
 
     def __init__(self) -> None:
         super().__init__()
@@ -529,6 +563,8 @@ class MainWindow(QMainWindow):
         self.gallery_generation = 0
         self.current_query = ""
         self.current_page = 1
+        self._search_history_entries: list[tuple[str, str]] = []
+        self._search_history_index = -1
         self._page_has_more = False
         self._open_detail_after_page: int | None = None
         self.detail_from_search = False
@@ -3148,6 +3184,7 @@ class MainWindow(QMainWindow):
             self.go_home()
             return
         self._record_search(query)
+        self._push_search_history(query)
         if not self._fullscreen_active:
             self.statusBar().show()
         self.current_query = query
@@ -3289,6 +3326,68 @@ class MainWindow(QMainWindow):
         recent = [item for item in self._recent_search_queries()
                   if item.casefold() != query.casefold()]
         self.settings.set("search/recent_queries", [query, *recent][:10])
+
+    def _push_search_history(self, query: str) -> None:
+        entry = (query, self.selected_provider)
+        if (
+            self._search_history_index >= 0
+            and self._search_history_entries[self._search_history_index] == entry
+        ):
+            self._update_search_history_buttons()
+            return
+        del self._search_history_entries[self._search_history_index + 1:]
+        self._search_history_entries.append(entry)
+        self._search_history_index = len(self._search_history_entries) - 1
+        self._update_search_history_buttons()
+
+    def _update_search_history_buttons(self) -> None:
+        title_bar = getattr(self, "title_bar", None)
+        if title_bar is None:
+            return
+        title_bar.search_history_back_button.setEnabled(
+            self._search_history_index > 0
+        )
+        title_bar.search_history_forward_button.setEnabled(
+            0 <= self._search_history_index < len(self._search_history_entries) - 1
+        )
+
+    def navigate_search_history_back(self) -> None:
+        self._navigate_search_history(-1)
+
+    def navigate_search_history_forward(self) -> None:
+        self._navigate_search_history(1)
+
+    def _handle_navigation_button(self, direction: int) -> None:
+        if direction < 0 and self.pages.currentWidget() is self.detail_page:
+            self.back_to_results()
+        elif direction < 0:
+            self.navigate_search_history_back()
+        else:
+            self.navigate_search_history_forward()
+
+    def _navigate_search_history(self, offset: int) -> None:
+        target_index = self._search_history_index + offset
+        if target_index < 0 or target_index >= len(self._search_history_entries):
+            return
+        if not self._rating_allowed():
+            return
+        self._search_history_index = target_index
+        query, provider = self._search_history_entries[target_index]
+        self._dismiss_search_suggestions()
+        self.search_correction_button.hide()
+        self._suggested_search_query = ""
+        self._open_detail_after_page = None
+        self.search_input.setText(query)
+        self.current_query = query
+        self.selected_provider = provider
+        for name, action in getattr(self, "provider_actions", {}).items():
+            action.setChecked(name == provider)
+        if not self._fullscreen_active:
+            self.statusBar().show()
+        self.title_bar.home_button.show()
+        self.current_page = 1
+        self.load_page(1)
+        self._update_search_history_buttons()
 
     def _remove_recent_search(self, query: str) -> None:
         normalized = query.casefold()
@@ -4100,8 +4199,16 @@ class MainWindow(QMainWindow):
                 widget.raise_()
 
     def _update_page_navigation_visibility(self, *_args) -> None:
-        self.page_navigation.setVisible(
-            self.pages.currentWidget() is self.gallery_page
+        current_page = self.pages.currentWidget()
+        self.page_navigation.setVisible(current_page is self.gallery_page)
+        search_navigation_visible = (
+            current_page is self.gallery_page and bool(self.current_query)
+        )
+        self.title_bar.search_history_back_button.setVisible(
+            search_navigation_visible
+        )
+        self.title_bar.search_history_forward_button.setVisible(
+            search_navigation_visible
         )
 
     def _update_image_credits(self, post: ImagePost | None) -> None:
@@ -4792,6 +4899,37 @@ class MainWindow(QMainWindow):
 
     def eventFilter(self, watched, event):
         if (
+            event.type() == QEvent.Type.KeyPress
+            and isinstance(watched, QWidget)
+            and watched.window() is self
+        ):
+            direction = None
+            if event.key() == Qt.Key.Key_Back:
+                direction = -1
+            elif event.key() == Qt.Key.Key_Forward:
+                direction = 1
+            elif event.modifiers() & Qt.KeyboardModifier.AltModifier:
+                if event.key() == Qt.Key.Key_Left:
+                    direction = -1
+                elif event.key() == Qt.Key.Key_Right:
+                    direction = 1
+            if direction is not None:
+                self._handle_navigation_button(direction)
+                event.accept()
+                return True
+        if (
+            event.type() == QEvent.Type.MouseButtonPress
+            and isinstance(watched, QWidget)
+            and watched.window() is self
+            and event.button()
+            in (Qt.MouseButton.BackButton, Qt.MouseButton.ForwardButton)
+        ):
+            self._handle_navigation_button(
+                -1 if event.button() == Qt.MouseButton.BackButton else 1
+            )
+            event.accept()
+            return True
+        if (
             event.type() == QEvent.Type.MouseButtonRelease
             and event.button() == Qt.MouseButton.LeftButton
             and self._ignore_search_popup_release
@@ -4998,6 +5136,22 @@ class MainWindow(QMainWindow):
         if event_name == "windows_generic_MSG":
             try:
                 native_message = ctypes.cast(int(message), ctypes.POINTER(wintypes.MSG)).contents
+                if native_message.message == self._WM_APPCOMMAND:
+                    app_command = (int(native_message.lParam) >> 16) & 0x7FF
+                    if app_command == self._APPCOMMAND_BROWSER_BACKWARD:
+                        self._handle_navigation_button(-1)
+                        return True, 1
+                    if app_command == self._APPCOMMAND_BROWSER_FORWARD:
+                        self._handle_navigation_button(1)
+                        return True, 1
+                if native_message.message == self._WM_XBUTTONDOWN:
+                    xbutton = (int(native_message.wParam) >> 16) & 0xFFFF
+                    if xbutton == self._XBUTTON1:
+                        self._handle_navigation_button(-1)
+                        return True, 1
+                    if xbutton == self._XBUTTON2:
+                        self._handle_navigation_button(1)
+                        return True, 1
                 if native_message.message == 0x0084:  # WM_NCHITTEST
                     maximize_button = getattr(
                         getattr(self, "title_bar", None),

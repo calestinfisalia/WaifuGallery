@@ -108,6 +108,32 @@ class WindowSnapTests(unittest.TestCase):
         self.assertTrue(handled)
         self.assertEqual(hit_test, MainWindow._HTMAXBUTTON)
 
+    def test_native_mouse_browser_buttons_are_routed_to_navigation(self):
+        window = self._create_window()
+        messages = (
+            (MainWindow._WM_APPCOMMAND, 0, MainWindow._APPCOMMAND_BROWSER_BACKWARD, -1),
+            (MainWindow._WM_APPCOMMAND, 0, MainWindow._APPCOMMAND_BROWSER_FORWARD, 1),
+            (MainWindow._WM_XBUTTONDOWN, MainWindow._XBUTTON1 << 16, 0, -1),
+            (MainWindow._WM_XBUTTONDOWN, MainWindow._XBUTTON2 << 16, 0, 1),
+        )
+
+        for message_id, wparam, command, direction in messages:
+            with self.subTest(message_id=message_id, direction=direction):
+                message = wintypes.MSG()
+                message.message = message_id
+                message.wParam = wparam
+                message.lParam = command << 16
+                with patch.object(
+                    window, "_handle_navigation_button"
+                ) as navigate:
+                    handled, result = window.nativeEvent(
+                        b"windows_generic_MSG", ctypes.addressof(message)
+                    )
+
+                self.assertTrue(handled)
+                self.assertEqual(result, 1)
+                navigate.assert_called_once_with(direction)
+
 
 if __name__ == "__main__":
     unittest.main()

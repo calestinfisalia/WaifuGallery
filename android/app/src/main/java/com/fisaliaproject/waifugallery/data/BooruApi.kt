@@ -239,16 +239,28 @@ class BooruApi(
             .callTimeout(callSeconds, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
 
+    internal fun imageRequestWithProviderHeaders(request: Request): Request {
+        val host = request.url.host.lowercase()
+        val builder = request.newBuilder()
+        if (request.header("User-Agent").isNullOrBlank()) {
+            builder.header("User-Agent", "Waifu Gallery/0.1 (Android image viewer)")
+        }
+        if (request.header("Referer") == null) {
+            val referer = when {
+                host == "donmai.us" || host.endsWith(".donmai.us") ->
+                    "https://danbooru.donmai.us/"
+                host.contains("rule34") -> "https://rule34.xxx/"
+                host.contains("gelbooru") -> "https://gelbooru.com/"
+                else -> null
+            }
+            if (referer != null) builder.header("Referer", referer)
+        }
+        return builder.build()
+    }
+
     private fun imageClientBuilder(): OkHttpClient.Builder = baseClient(readSeconds = 60, callSeconds = 120)
         .addInterceptor { chain ->
-            val request = chain.request()
-            val host = request.url.host.lowercase()
-            if (request.header("Referer") == null && (host.contains("gelbooru") || host.contains("rule34"))) {
-                val referer = if (host.contains("rule34")) "https://rule34.xxx/" else "https://gelbooru.com/"
-                chain.proceed(request.newBuilder().header("Referer", referer).build())
-            } else {
-                chain.proceed(request)
-            }
+            chain.proceed(imageRequestWithProviderHeaders(chain.request()))
         }
 
     fun imageClient(): OkHttpClient = if (useDoh()) dohImageClient else standardImageClient
