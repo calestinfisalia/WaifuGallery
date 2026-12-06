@@ -1,3 +1,3 @@
 """Standalone Waifu Gallery application."""
 
-__version__ = "0.1.31"
+__version__ = "0.1.32"

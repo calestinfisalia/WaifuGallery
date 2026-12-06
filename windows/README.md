@@ -128,7 +128,14 @@ The preview displays a mock 57% progress value; its disabled button cannot start
 
 On Windows, the app records its own top-level window and small centered Qt widget/window show/hide events to help diagnose brief popups. The rotating log is at `%LOCALAPPDATA%\WaifuGallery\logs\window-events.log`; it includes the window class/title/bounds and for centered Qt popups their object name and parent chain. It does not record widget text, tooltips, or accessibility labels.
 
-## Windows 0.1.31 (release build prepared)
+## Windows 0.1.32 (release build prepared)
+
+- **Search navigation:** add Back/Forward history that restores the query and provider, with support for browser mouse buttons and `Alt+Left`/`Alt+Right`.
+- **Navigation controls:** show search history only in Search, beside Home; hide it in Random and media detail views.
+- Windows source version: 0.1.32.
+- Release assets: [Setup installer](https://github.com/calestinfisalia/WaifuGallery/releases/download/windows-v0.1.32/WaifuGallery-Setup-x64.exe) and [portable app](https://github.com/calestinfisalia/WaifuGallery/releases/download/windows-v0.1.32/WaifuGallery-Portable-x64.exe).
+
+## Windows 0.1.31
 
 - **Downloads:** use searchable character/series filenames with stable post codes, skip saved posts and legacy downloads, and keep active or queued items above completed history.
 - **Application icon:** align the installer shortcuts' AppUserModelID with the running app so the taskbar icon can be grouped correctly.
