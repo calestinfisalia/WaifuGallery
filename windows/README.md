@@ -128,6 +128,12 @@ The preview displays a mock 57% progress value; its disabled button cannot start
 
 On Windows, the app records its own top-level window and small centered Qt widget/window show/hide events to help diagnose brief popups. The rotating log is at `%LOCALAPPDATA%\WaifuGallery\logs\window-events.log`; it includes the window class/title/bounds and for centered Qt popups their object name and parent chain. It does not record widget text, tooltips, or accessibility labels.
 
+## Windows 0.1.33 (release build prepared)
+
+- **Navigation:** align the Home and search/media Back controls in the title bar and use consistent icon sizing.
+- **Media viewer:** enlarge the previous/next arrows for images and videos.
+- Windows source version: 0.1.33.
+
 ## Windows 0.1.32 (release build prepared)
 
 - **Search navigation:** add Back/Forward history that restores the query and provider, with support for browser mouse buttons and `Alt+Left`/`Alt+Right`.

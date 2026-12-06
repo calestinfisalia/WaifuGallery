@@ -194,6 +194,18 @@ class GalleryNavigationTests(unittest.TestCase):
         window.pages.setCurrentWidget(window.detail_page)
         self.assertTrue(window.title_bar.search_history_back_button.isHidden())
         self.assertTrue(window.title_bar.search_history_forward_button.isHidden())
+        self.assertLess(
+            window.title_bar.navigation_layout.indexOf(window.title_bar.home_button),
+            window.title_bar.navigation_layout.indexOf(window.back_button),
+        )
+        self.assertEqual(
+            window.back_button.size(),
+            window.title_bar.search_history_back_button.size(),
+        )
+        self.assertEqual(
+            window.back_button.iconSize(),
+            window.title_bar.search_history_back_button.iconSize(),
+        )
 
         window.pages.setCurrentWidget(window.gallery_page)
         self.assertFalse(window.title_bar.search_history_back_button.isHidden())

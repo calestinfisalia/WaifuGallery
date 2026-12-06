@@ -192,7 +192,7 @@ class GalleryTitleBar(QWidget):
             "chevron-left", "Previous search"
         )
         self.search_history_back_button.setFixedSize(30, 30)
-        self.search_history_back_button.setIconSize(QSize(16, 16))
+        self.search_history_back_button.setIconSize(QSize(20, 20))
         self.search_history_back_button.setEnabled(False)
         self.search_history_back_button.clicked.connect(
             window.navigate_search_history_back
@@ -201,7 +201,7 @@ class GalleryTitleBar(QWidget):
             "chevron-right", "Next search"
         )
         self.search_history_forward_button.setFixedSize(30, 30)
-        self.search_history_forward_button.setIconSize(QSize(16, 16))
+        self.search_history_forward_button.setIconSize(QSize(20, 20))
         self.search_history_forward_button.setEnabled(False)
         self.search_history_forward_button.clicked.connect(
             window.navigate_search_history_forward
@@ -350,10 +350,9 @@ class GalleryTitleBar(QWidget):
             return
         home_index = self.navigation_layout.indexOf(self.home_button)
         if home_index < 0:
-            self.navigation_layout.addWidget(button)
             self.navigation_layout.addWidget(self.home_button)
-        else:
-            self.navigation_layout.insertWidget(home_index, button)
+            home_index = self.navigation_layout.indexOf(self.home_button)
+        self.navigation_layout.insertWidget(home_index + 1, button)
 
     def refresh_search_icon(self) -> None:
         self.search_action.setIcon(self.main_window._icon("search"))
@@ -926,6 +925,8 @@ class MainWindow(QMainWindow):
         content_layout.setSpacing(0)
 
         self.back_button = self._icon_button("chevron-left", "Back to results")
+        self.back_button.setFixedSize(30, 30)
+        self.back_button.setIconSize(QSize(20, 20))
         self.back_button.hide()
         self.title_bar.add_navigation_action(self.back_button)
         self.search_input = self.title_bar.search_input
@@ -1238,7 +1239,8 @@ class MainWindow(QMainWindow):
         for button in (self.detail_previous_button, self.detail_next_button):
             button.setParent(self.detail_media_stack)
             button.setObjectName("detailNavigation")
-            button.setFixedSize(42, 42)
+            button.setFixedSize(56, 56)
+            button.setIconSize(QSize(28, 28))
             button.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
             button.setMouseTracking(True)
             button.installEventFilter(self)
@@ -1256,7 +1258,8 @@ class MainWindow(QMainWindow):
         ):
             button.setParent(self.detail_media_stack)
             button.setObjectName("detailNavigation")
-            button.setFixedSize(42, 42)
+            button.setFixedSize(56, 56)
+            button.setIconSize(QSize(28, 28))
             button.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
             button.hide()
             button.setMouseTracking(True)
