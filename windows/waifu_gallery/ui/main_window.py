@@ -3547,6 +3547,8 @@ class MainWindow(QMainWindow):
     def load_page(self, page: int, detail_index: int | None = None) -> None:
         if not self.current_query or not self._rating_allowed():
             return
+        if detail_index is None and max(1, page) != self.current_page:
+            self.pages.setFocus(Qt.FocusReason.OtherFocusReason)
         self.search_correction_button.hide()
         self._suggested_search_query = ""
         self.full_image_button.hide()

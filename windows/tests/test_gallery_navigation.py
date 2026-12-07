@@ -211,6 +211,31 @@ class GalleryNavigationTests(unittest.TestCase):
         self.assertFalse(window.title_bar.search_history_back_button.isHidden())
         self.assertFalse(window.title_bar.search_history_forward_button.isHidden())
 
+    def test_changing_search_page_clears_search_field_focus(self):
+        with (
+            patch("waifu_gallery.ui.main_window.AppSettings", return_value=MemorySettings()),
+            patch.object(MainWindow, "_check_for_startup_update"),
+            patch.object(MainWindow, "_submit"),
+        ):
+            window = MainWindow()
+        self.addCleanup(window.close)
+        window.show()
+        self.app.processEvents()
+
+        window.current_query = "evelyn"
+        window.current_page = 1
+        window.pages.setCurrentWidget(window.gallery_page)
+        window.next_button.setEnabled(True)
+        window.search_input.setFocus()
+        self.app.processEvents()
+        self.assertTrue(window.search_input.hasFocus())
+
+        QTest.mouseClick(window.next_button, Qt.MouseButton.LeftButton)
+        self.app.processEvents()
+
+        self.assertEqual(window.current_page, 2)
+        self.assertFalse(window.search_input.hasFocus())
+
 
 if __name__ == "__main__":
     unittest.main()
